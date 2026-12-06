@@ -478,6 +478,33 @@
   .procedure-horaire { display: inline-block; margin: 0 0 1em; padding: .35em .9em; border-radius: 999px;
     background: var(--bleu-100); color: var(--bleu-800); font-weight: 600; }
   .procedure-texte p { margin: 0 0 .8em; line-height: 1.6; }
+
+  /* ---- Échange et cession ---- */
+  .ech-pile { display: grid; gap: 18px; }
+  .ech-carte h3 { margin-bottom: .6em; }
+  .ech-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .ech-ligne {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+    padding: 12px 14px; border-radius: var(--rayon-petit); background: var(--bleu-50); border: 1px solid var(--bordure);
+  }
+  .ech-ouverte { border-color: var(--bleu-400); background: var(--blanc); box-shadow: var(--ombre); }
+  .ech-texte { flex: 1 1 260px; margin: 0; }
+  .ech-doux { color: var(--texte-doux); font-size: .9rem; }
+  .ech-vide { color: var(--texte-doux); font-weight: 600; margin: .3em 0; }
+  .ech-boutons { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ech-badge {
+    display: inline-block; padding: .2em .7em; border-radius: 999px; font-size: .85rem; font-weight: 700;
+    background: var(--bleu-200); color: var(--bleu-900); white-space: nowrap;
+  }
+  .ech-badge-echange { background: #d7f5ef; color: #0d5e55; }
+  .ech-badge-marche { background: #fff1cc; color: #7a5200; }
+  .ech-badge-attente { background: #fff1cc; color: #7a5200; margin-left: .4em; }
+  .ech-compteur { margin: 0 0 .8em; color: var(--texte-doux); }
+  .ech-sous-titre { margin: 1em 0 .5em; color: var(--bleu-800); font-size: 1rem; }
+  .ech-urgent { color: #b23a2c; }
+  .ech-panneau { flex: 1 1 100%; display: grid; gap: 8px; padding-top: 10px; border-top: 2px dashed var(--bleu-200); }
+  .ech-select { max-width: 420px; }
+  .ech-rediriger { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 </style>
 
   </head>
@@ -613,13 +640,18 @@
         '</section>' +
         '<section class="carte tb-carte" aria-labelledby="tb-t3">' +
           '<h3 id="tb-t3"><span aria-hidden="true">🔔</span> Propositions en attente</h3>' +
-          '<p class="tb-vide">Aucune</p>' +
+          (Number(donnees.moi && donnees.moi.propositions) > 0 ?
+            '<p class="tb-vide">' + echapper(donnees.moi.propositions) + ' proposition' + (donnees.moi.propositions > 1 ? 's' : '') + ' à traiter</p>' +
+            '<button class="bouton bouton-petit" type="button" id="tb-propositions">Voir les propositions</button>' :
+            '<p class="tb-vide">Aucune</p>') +
         '</section>' +
         '<section class="carte tb-carte tb-agenda" aria-labelledby="tb-t4">' +
           '<h3 id="tb-t4"><span aria-hidden="true">📆</span> Mon agenda</h3>' + agenda +
         '</section>' +
       '</div>';
 
+    var voir = document.getElementById('tb-propositions');
+    if (voir) voir.addEventListener('click', function () { naviguer('echanges'); });
     if (!url) return;
     var bouton = document.getElementById('tb-agenda');
     var panneau = document.getElementById('tb-abonnement');
@@ -1342,11 +1374,241 @@
       '</section>';
   }
 
+  // ---- Échange et cession de garde ----
+  function echeanceCourte(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('fr-BE', { day: 'numeric', month: 'long' }) + ' à ' +
+      d.toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function vueEchanges(zoneVue) {
+    var route = 'echanges';
+    // Conteneur propre à cet affichage : ses écouteurs disparaissent avec lui au changement d'onglet.
+    zoneVue.innerHTML = '<div class="ech-racine"></div>';
+    var zone = zoneVue.firstChild;
+    var e = etat.echanges || null;
+    var ouvert = null; // { garde: id, action: 'ceder'|'echanger' } : panneau ouvert sous une garde
+
+    function optionsConfreres(choisi) {
+      return '<option value="">— Choisir un confrère —</option>' + e.confreres.map(function (c) {
+        return '<option value="' + echapper(c.id) + '"' + (String(c.id) === String(choisi) ? ' selected' : '') + '>' + echapper(c.nom) + '</option>';
+      }).join('');
+    }
+
+    function ligneDemandeRecue(d) {
+      var texte = d.type === 'echange' ?
+        '<strong>' + echapper(d.demandeur) + '</strong> vous propose un échange : vous reprenez sa garde du <strong>' +
+          echapper(dateEnLettres(d.garde.date)) + '</strong> et lui cédez la vôtre du <strong>' +
+          echapper(dateEnLettres(d.contrepartie && d.contrepartie.date)) + '</strong>.' :
+        '<strong>' + echapper(d.demandeur) + '</strong> vous propose de reprendre sa garde du <strong>' +
+          echapper(dateEnLettres(d.garde.date)) + '</strong>.';
+      return '<li class="ech-ligne">' +
+        '<span class="ech-badge ech-badge-' + echapper(d.type) + '">' + (d.type === 'echange' ? '🔄 Échange' : '🤝 Cession') + '</span>' +
+        '<p class="ech-texte">' + texte + '<br><span class="ech-doux">Réponse attendue avant le ' + echapper(echeanceCourte(d.expireLe)) + '</span></p>' +
+        '<div class="ech-boutons">' +
+          '<button class="bouton bouton-petit" type="button" data-action="accepter" data-id="' + echapper(d.id) + '">Accepter</button>' +
+          '<button class="bouton bouton-secondaire bouton-petit" type="button" data-action="refuser" data-id="' + echapper(d.id) + '">Refuser</button>' +
+        '</div></li>';
+    }
+
+    function ligneDemandeEnvoyee(d) {
+      var texte;
+      if (d.type === 'marche') texte = 'Votre garde du <strong>' + echapper(dateEnLettres(d.garde.date)) + '</strong> est sur le marché des gardes.';
+      else if (d.type === 'echange') texte = 'Échange proposé à <strong>' + echapper(d.destinataire) + '</strong> : votre garde du <strong>' +
+        echapper(dateEnLettres(d.garde.date)) + '</strong> contre la sienne du <strong>' + echapper(dateEnLettres(d.contrepartie && d.contrepartie.date)) + '</strong>.';
+      else texte = 'Garde du <strong>' + echapper(dateEnLettres(d.garde.date)) + '</strong> proposée à <strong>' + echapper(d.destinataire) + '</strong>.';
+      var rediriger = d.type === 'directe' ?
+        '<div class="ech-rediriger">' +
+          '<label class="sr-only" for="ech-redir-' + echapper(d.id) + '">Proposer plutôt à</label>' +
+          '<select class="champ ech-select" id="ech-redir-' + echapper(d.id) + '">' + optionsConfreres(d.destinataireId) + '</select>' +
+          '<button class="bouton bouton-secondaire bouton-petit" type="button" data-action="rediriger" data-id="' + echapper(d.id) + '">Proposer à ce confrère</button>' +
+        '</div>' : '';
+      return '<li class="ech-ligne">' +
+        '<span class="ech-badge ech-badge-' + echapper(d.type) + '">' +
+          (d.type === 'marche' ? '🛒 Marché' : d.type === 'echange' ? '🔄 Échange' : '🤝 Cession') + '</span>' +
+        '<p class="ech-texte">' + texte + '<br><span class="ech-doux">Vous restez responsable de cette garde tant qu\'elle n\'est pas reprise. ' +
+          'Fin de la proposition : ' + echapper(echeanceCourte(d.expireLe)) + '.</span></p>' +
+        '<div class="ech-boutons">' +
+          '<button class="bouton bouton-secondaire bouton-petit" type="button" data-action="annuler" data-id="' + echapper(d.id) + '">Annuler</button>' +
+        '</div>' + rediriger + '</li>';
+    }
+
+    function listeMarche(items, vide) {
+      if (!items.length) return '<p class="ech-vide">' + vide + '</p>';
+      return '<ul class="ech-liste">' + items.map(function (m) {
+        return '<li class="ech-ligne">' +
+          '<p class="ech-texte"><strong>' + echapper(dateEnLettres(m.garde.date)) + '</strong><br>' +
+            '<span class="ech-doux">Libérée par ' + echapper(m.medecin) + '</span></p>' +
+          '<div class="ech-boutons">' + (m.moi ? '<span class="ech-doux">Votre garde</span>' :
+            '<button class="bouton bouton-petit" type="button" data-action="reprendre" data-id="' + echapper(m.id) +
+              '" data-date="' + echapper(m.garde.date) + '">Reprendre</button>') + '</div>' +
+        '</li>';
+      }).join('') + '</ul>';
+    }
+
+    function panneau(g) {
+      if (!ouvert || ouvert.garde !== g.id) return '';
+      var id = echapper(g.id);
+      if (ouvert.action === 'ceder') {
+        return '<div class="ech-panneau">' +
+          '<label class="etiquette" for="ech-dest-' + id + '">Céder cette garde à</label>' +
+          '<select class="champ ech-select" id="ech-dest-' + id + '">' + optionsConfreres('') + '</select>' +
+          '<div class="ech-boutons"><button class="bouton bouton-petit" type="button" data-action="envoyer-cession" data-id="' + id + '">Envoyer la proposition</button>' +
+          '<button class="bouton bouton-secondaire bouton-petit" type="button" data-action="fermer">Fermer</button></div></div>';
+      }
+      var confrere = ouvert.confrere || '';
+      var gardes = (e.gardesConfreres[confrere] || []);
+      return '<div class="ech-panneau">' +
+        '<label class="etiquette" for="ech-conf-' + id + '">Échanger avec</label>' +
+        '<select class="champ ech-select" id="ech-conf-' + id + '" data-action="choisir-confrere" data-id="' + id + '">' + optionsConfreres(confrere) + '</select>' +
+        (confrere ? (gardes.length ?
+          '<label class="etiquette" for="ech-contre-' + id + '">Garde que vous reprenez</label>' +
+          '<select class="champ ech-select" id="ech-contre-' + id + '"><option value="">— Choisir une garde —</option>' +
+            gardes.map(function (x) { return '<option value="' + echapper(x.id) + '">' + echapper(dateEnLettres(x.date)) + '</option>'; }).join('') +
+          '</select>' :
+          '<p class="ech-doux">Ce confrère n\'a pas de garde à venir disponible pour un échange.</p>') : '') +
+        '<div class="ech-boutons"><button class="bouton bouton-petit" type="button" data-action="envoyer-echange" data-id="' + id + '"' +
+          (confrere && gardes.length ? '' : ' disabled') + '>Proposer l\'échange</button>' +
+        '<button class="bouton bouton-secondaire bouton-petit" type="button" data-action="fermer">Fermer</button></div></div>';
+    }
+
+    function ligneMaGarde(g) {
+      var etatGarde = g.occupee ? '<span class="ech-badge ech-badge-attente">En attente de reprise</span>' :
+        !g.modifiable ? '<span class="ech-doux">Trop tard pour la céder</span>' : '';
+      var boutons = (!g.occupee && g.modifiable) ?
+        '<div class="ech-boutons">' +
+          '<button class="bouton bouton-petit" type="button" data-action="ouvrir-ceder" data-id="' + echapper(g.id) + '">Céder cette garde à</button>' +
+          '<button class="bouton bouton-secondaire bouton-petit" type="button" data-action="marche" data-id="' + echapper(g.id) +
+            '" data-date="' + echapper(g.date) + '">Mettre sur le marché</button>' +
+          '<button class="bouton bouton-secondaire bouton-petit" type="button" data-action="ouvrir-echanger" data-id="' + echapper(g.id) + '">Échanger</button>' +
+        '</div>' : '';
+      return '<li class="ech-ligne' + (ouvert && ouvert.garde === g.id ? ' ech-ouverte' : '') + '">' +
+        '<p class="ech-texte"><strong>' + echapper(dateEnLettres(g.date)) + '</strong> ' + etatGarde + '</p>' +
+        boutons + panneau(g) + '</li>';
+    }
+
+    function dessiner(message, type) {
+      var mesDemandes = e.envoyees;
+      zone.innerHTML =
+        '<div id="ech-message">' + (message ? messageVue(message, type) : '') + '</div>' +
+        '<div class="ech-pile">' +
+          '<section class="carte ech-carte" aria-labelledby="ech-t1">' +
+            '<h3 id="ech-t1"><span aria-hidden="true">📬</span> Propositions reçues</h3>' +
+            (e.recues.length ? '<ul class="ech-liste">' + e.recues.map(ligneDemandeRecue).join('') + '</ul>' :
+              '<p class="ech-vide">Aucune proposition en attente.</p>') +
+          '</section>' +
+          '<section class="carte ech-carte" aria-labelledby="ech-t2">' +
+            '<h3 id="ech-t2"><span aria-hidden="true">📤</span> Mes propositions en cours</h3>' +
+            '<p class="ech-compteur">Cessions et marché : <strong>' + echapper(e.nbPropositions) + ' / ' + echapper(e.maxPropositions) +
+              '</strong> gardes proposées en même temps. Les échanges ne comptent pas.</p>' +
+            (mesDemandes.length ? '<ul class="ech-liste">' + mesDemandes.map(ligneDemandeEnvoyee).join('') + '</ul>' :
+              '<p class="ech-vide">Aucune proposition en cours.</p>') +
+          '</section>' +
+          '<section class="carte ech-carte" aria-labelledby="ech-t3">' +
+            '<h3 id="ech-t3"><span aria-hidden="true">🛒</span> Marché des gardes</h3>' +
+            '<p class="ech-doux">Le premier médecin qui reprend une garde l\'obtient.</p>' +
+            '<h4 class="ech-sous-titre ech-urgent">🚨 Urgences (dans les ' + echapper(e.seuilUrgenceJours) + ' jours)</h4>' +
+            listeMarche(e.marche.urgentes, 'Aucune garde urgente à reprendre.') +
+            '<h4 class="ech-sous-titre">📅 Non urgentes</h4>' +
+            listeMarche(e.marche.nonUrgentes, 'Aucune autre garde à reprendre.') +
+          '</section>' +
+          '<section class="carte ech-carte" aria-labelledby="ech-t4">' +
+            '<h3 id="ech-t4"><span aria-hidden="true">🌙</span> Mes gardes à venir</h3>' +
+            '<p class="ech-doux">Une garde peut être cédée ou échangée jusqu\'à ' + echapper(e.delaiCessionHeures) + ' heures avant son début.</p>' +
+            (e.mesGardes.length ? '<ul class="ech-liste">' + e.mesGardes.map(ligneMaGarde).join('') + '</ul>' :
+              '<p class="ech-vide">Aucune garde à venir.</p>') +
+          '</section>' +
+        '</div>';
+    }
+
+    function agir(fonction, args, succes) {
+      var boutons = zone.querySelectorAll('button');
+      boutons.forEach(function (b) { b.disabled = true; });
+      appeler.apply(null, [fonction].concat(args)).then(function (r) {
+        etat.echanges = r;
+        e = r;
+        ouvert = null;
+        rafraichirDonneesGenerales();
+        if (!toujoursSur(zone, route)) return;
+        dessiner(succes, 'info');
+      }).catch(function (err) {
+        if (err.sessionExpiree || !toujoursSur(zone, route)) return;
+        dessiner(err.message, 'erreur');
+      });
+    }
+
+    function valeur(id) { var el = document.getElementById(id); return el ? el.value : ''; }
+
+    zone.addEventListener('change', function (ev) {
+      var cible = ev.target;
+      if (cible.getAttribute('data-action') !== 'choisir-confrere') return;
+      ouvert = { garde: cible.getAttribute('data-id'), action: 'echanger', confrere: cible.value };
+      dessiner();
+      var sel = document.getElementById('ech-contre-' + ouvert.garde) || document.getElementById('ech-conf-' + ouvert.garde);
+      if (sel) sel.focus();
+    });
+
+    zone.addEventListener('click', function (ev) {
+      var b = ev.target.closest('button[data-action]');
+      if (!b || b.disabled) return;
+      var action = b.getAttribute('data-action');
+      var id = b.getAttribute('data-id');
+      if (action === 'ouvrir-ceder' || action === 'ouvrir-echanger') {
+        ouvert = { garde: id, action: action === 'ouvrir-ceder' ? 'ceder' : 'echanger' };
+        dessiner();
+        var champ = document.getElementById((ouvert.action === 'ceder' ? 'ech-dest-' : 'ech-conf-') + id);
+        if (champ) champ.focus();
+      } else if (action === 'fermer') {
+        ouvert = null; dessiner();
+      } else if (action === 'envoyer-cession') {
+        var dest = valeur('ech-dest-' + id);
+        if (!dest) { dessiner('Choisissez un confrère.', 'erreur'); return; }
+        agir('api_proposerCession', [id, dest], 'Proposition envoyée. Votre confrère est prévenu par mail.');
+      } else if (action === 'envoyer-echange') {
+        var conf = valeur('ech-conf-' + id), contre = valeur('ech-contre-' + id);
+        if (!conf || !contre) { dessiner('Choisissez le confrère et la garde que vous reprenez.', 'erreur'); return; }
+        agir('api_proposerEchange', [id, conf, contre], 'Échange proposé. Votre confrère doit l\'accepter sur la plateforme.');
+      } else if (action === 'marche') {
+        if (!confirm('Mettre votre garde du ' + dateEnLettres(b.getAttribute('data-date')) + ' sur le marché des gardes ?\n' +
+          'Tous vos confrères pourront la reprendre. Vous en restez responsable tant que personne ne l\'a reprise.')) return;
+        agir('api_mettreSurMarche', [id], 'Votre garde est sur le marché des gardes.');
+      } else if (action === 'reprendre') {
+        if (!confirm('Reprendre la garde du ' + dateEnLettres(b.getAttribute('data-date')) + ' ?\nElle sera immédiatement à votre nom.')) return;
+        agir('api_reprendreGarde', [id], 'La garde est à vous. Elle apparaît dans « Mon calendrier ».');
+      } else if (action === 'accepter') {
+        if (!confirm('Accepter cette proposition ? Le planning sera modifié immédiatement.')) return;
+        agir('api_repondreDemande', [id, true], 'Proposition acceptée. Le planning est à jour.');
+      } else if (action === 'refuser') {
+        agir('api_repondreDemande', [id, false], 'Proposition refusée. Votre confrère est prévenu.');
+      } else if (action === 'annuler') {
+        if (!confirm('Annuler cette proposition ?')) return;
+        agir('api_annulerDemande', [id], 'Proposition annulée.');
+      } else if (action === 'rediriger') {
+        var nouveau = valeur('ech-redir-' + id);
+        if (!nouveau) { dessiner('Choisissez un confrère.', 'erreur'); return; }
+        agir('api_redirigerDemande', [id, nouveau], 'Proposition envoyée au nouveau confrère.');
+      }
+    });
+
+    if (e) dessiner();
+    else zone.innerHTML = '<div class="carte adm-attente"><p>Chargement…</p></div>';
+    appeler('api_echanges').then(function (r) {
+      etat.echanges = r;
+      e = r;
+      if (!toujoursSur(zone, route) || ouvert) return;
+      dessiner();
+    }).catch(function (err) {
+      if (err.sessionExpiree || !toujoursSur(zone, route)) return;
+      if (!e) zone.innerHTML = messageVue(err.message, 'erreur');
+    });
+  }
+
   var VUES = {
     'tableau': vueTableau,
     'global': vueGlobal,
     'moi': vueMoi,
-    'echanges': vueBientot,
+    'echanges': vueEchanges,
     'repertoire': vueRepertoire,
     'fiche': vueFiche,
     'procedure': vueProcedure,
@@ -1411,6 +1673,7 @@
     ecrireSession('');
     etat.donnees = null;
     etat.repertoire = null;
+    etat.echanges = null;
   }
 
   // ---- Indicateur de chargement ----
