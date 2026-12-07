@@ -505,6 +505,21 @@
   .ech-panneau { flex: 1 1 100%; display: grid; gap: 8px; padding-top: 10px; border-top: 2px dashed var(--bleu-200); }
   .ech-select { max-width: 420px; }
   .ech-rediriger { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+  /* ---- Maladie et gestion des gardes ---- */
+  .mal-gardes { border: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .mal-case { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border-radius: var(--rayon-petit); background: var(--bleu-50); cursor: pointer; }
+  .mal-case input { width: 18px; height: 18px; accent-color: var(--bleu-600); }
+  .mal-historique { margin-top: 12px; }
+  .mal-pile { list-style: none; margin: 0; padding: 0; }
+  .mal-traitee { opacity: .8; }
+  .mal-message { font-style: italic; background: var(--bleu-50); padding: 8px 12px; border-radius: var(--rayon-petit); }
+  .mal-liste-gardes { margin: .4em 0 .8em; padding-left: 1.2em; }
+  textarea.champ { resize: vertical; min-height: 80px; font: inherit; }
+  .gest-modes { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  .gest-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 10px; }
+  .gest-urgent { background: #ffe1dc; color: #8a2318; }
+  .hist-quand { white-space: nowrap; }
 </style>
 
   </head>
@@ -536,7 +551,10 @@
   var MENU_RESPONSABLE = [
     { route: 'admin-medecins', libelle: 'Médecins', icone: '🩺' },
     { route: 'admin-import', libelle: 'Import du planning', icone: '📥' },
-    { route: 'admin-compteurs', libelle: 'Compteurs', icone: '📊' }
+    { route: 'admin-gestion', libelle: 'Gestion des gardes', icone: '🗂️' },
+    { route: 'admin-maladies', libelle: 'Déclarations de maladie', icone: '🤒' },
+    { route: 'admin-compteurs', libelle: 'Compteurs', icone: '📊' },
+    { route: 'admin-historique', libelle: 'Historique', icone: '🕘' }
   ];
   var ROLES_RESPONSABLE = ['admin', 'suppleant'];
 
@@ -1414,7 +1432,9 @@
 
     function ligneDemandeEnvoyee(d) {
       var texte;
-      if (d.type === 'marche') texte = 'Votre garde du <strong>' + echapper(dateEnLettres(d.garde.date)) + '</strong> est sur le marché des gardes.';
+      if (d.type === 'liberee') texte = 'Votre garde du <strong>' + echapper(dateEnLettres(d.garde.date)) +
+        '</strong> a été libérée par le responsable : elle est proposée à tous vos confrères.';
+      else if (d.type === 'marche') texte = 'Votre garde du <strong>' + echapper(dateEnLettres(d.garde.date)) + '</strong> est sur le marché des gardes.';
       else if (d.type === 'echange') texte = 'Échange proposé à <strong>' + echapper(d.destinataire) + '</strong> : votre garde du <strong>' +
         echapper(dateEnLettres(d.garde.date)) + '</strong> contre la sienne du <strong>' + echapper(dateEnLettres(d.contrepartie && d.contrepartie.date)) + '</strong>.';
       else texte = 'Garde du <strong>' + echapper(dateEnLettres(d.garde.date)) + '</strong> proposée à <strong>' + echapper(d.destinataire) + '</strong>.';
@@ -1426,12 +1446,12 @@
         '</div>' : '';
       return '<li class="ech-ligne">' +
         '<span class="ech-badge ech-badge-' + echapper(d.type) + '">' +
-          (d.type === 'marche' ? '🛒 Marché' : d.type === 'echange' ? '🔄 Échange' : '🤝 Cession') + '</span>' +
+          (d.type === 'liberee' ? '🏥 Libérée' : d.type === 'marche' ? '🛒 Marché' : d.type === 'echange' ? '🔄 Échange' : '🤝 Cession') + '</span>' +
         '<p class="ech-texte">' + texte + '<br><span class="ech-doux">Vous restez responsable de cette garde tant qu\'elle n\'est pas reprise. ' +
           'Fin de la proposition : ' + echapper(echeanceCourte(d.expireLe)) + '.</span></p>' +
-        '<div class="ech-boutons">' +
+        (d.type === 'liberee' ? '' : '<div class="ech-boutons">' +
           '<button class="bouton bouton-secondaire bouton-petit" type="button" data-action="annuler" data-id="' + echapper(d.id) + '">Annuler</button>' +
-        '</div>' + rediriger + '</li>';
+        '</div>') + rediriger + '</li>';
     }
 
     function listeMarche(items, vide) {
@@ -1501,7 +1521,7 @@
           '<section class="carte ech-carte" aria-labelledby="ech-t2">' +
             '<h3 id="ech-t2"><span aria-hidden="true">📤</span> Mes propositions en cours</h3>' +
             '<p class="ech-compteur">Cessions et marché : <strong>' + echapper(e.nbPropositions) + ' / ' + echapper(e.maxPropositions) +
-              '</strong> gardes proposées en même temps. Les échanges ne comptent pas.</p>' +
+              '</strong> gardes proposées en même temps. Les échanges et les gardes libérées par le responsable ne comptent pas.</p>' +
             (mesDemandes.length ? '<ul class="ech-liste">' + mesDemandes.map(ligneDemandeEnvoyee).join('') + '</ul>' :
               '<p class="ech-vide">Aucune proposition en cours.</p>') +
           '</section>' +
@@ -1519,7 +1539,99 @@
             (e.mesGardes.length ? '<ul class="ech-liste">' + e.mesGardes.map(ligneMaGarde).join('') + '</ul>' :
               '<p class="ech-vide">Aucune garde à venir.</p>') +
           '</section>' +
+          carteMaladie() +
         '</div>';
+      if (formMaladieOuvert) brancherFormMaladie();
+    }
+
+    // ---- Déclaration de maladie ----
+    var formMaladieOuvert = false;
+    function carteMaladie() {
+      var historique = (e.maladies || []).map(function (m) {
+        return '<li class="ech-ligne"><p class="ech-texte">Envoyée le ' + echapper(echeanceCourte(m.envoyeeLe)) + ' : ' +
+          m.dates.map(function (dt) { return '<strong>' + echapper(dateEnLettres(dt)) + '</strong>'; }).join(', ') + '</p>' +
+          '<span class="ech-badge ' + (m.statut === 'traitee' ? '' : 'ech-badge-attente') + '">' +
+          (m.statut === 'traitee' ? 'Traitée par le responsable' : 'Envoyée au responsable') + '</span></li>';
+      }).join('');
+      var form = !formMaladieOuvert ? '<div class="ech-boutons"><button class="bouton" type="button" data-action="ouvrir-maladie">Déclarer une maladie</button></div>' :
+        '<form class="ech-panneau" id="mal-form" novalidate>' +
+          '<fieldset class="mal-gardes"><legend class="etiquette">Gardes concernées par le certificat</legend>' +
+            (e.mesGardes.length ? e.mesGardes.map(function (g) {
+              return '<label class="mal-case"><input type="checkbox" name="mal-garde" value="' + echapper(g.id) + '"> ' + echapper(dateEnLettres(g.date)) + '</label>';
+            }).join('') : '<p class="ech-doux">Aucune garde à venir.</p>') +
+          '</fieldset>' +
+          '<label class="etiquette" for="mal-fichier">Certificat médical (PDF ou photo)</label>' +
+          '<input class="champ" id="mal-fichier" type="file" accept="application/pdf,image/*">' +
+          '<label class="etiquette" for="mal-message">Message au responsable (facultatif)</label>' +
+          '<textarea class="champ" id="mal-message" rows="3" maxlength="2000"></textarea>' +
+          '<div id="mal-erreur"></div>' +
+          '<div class="ech-boutons"><button class="bouton" type="submit" id="mal-envoyer">Envoyer au responsable</button>' +
+          '<button class="bouton bouton-secondaire" type="button" data-action="fermer-maladie">Fermer</button></div>' +
+        '</form>';
+      return '<section class="carte ech-carte" aria-labelledby="ech-t5">' +
+        '<h3 id="ech-t5"><span aria-hidden="true">🤒</span> Déclaration de maladie</h3>' +
+        '<p class="ech-doux">Prévenez le responsable : indiquez vos gardes concernées et joignez votre certificat. ' +
+          'Il pourra les proposer à vos confrères. Elles restent à votre nom tant que personne ne les a reprises.</p>' +
+        form + (historique ? '<ul class="ech-liste mal-historique">' + historique + '</ul>' : '') +
+      '</section>';
+    }
+
+    function lireCertificat(fichier) {
+      if (!fichier) return Promise.reject(new Error('Joignez votre certificat médical'));
+      if (fichier.type === 'application/pdf') {
+        if (fichier.size > 5 * 1024 * 1024) return Promise.reject(new Error('Le certificat dépasse 5 Mo'));
+        return new Promise(function (ok, ko) {
+          var l = new FileReader();
+          l.onload = function () { ok(l.result); };
+          l.onerror = function () { ko(new Error('Lecture du certificat impossible')); };
+          l.readAsDataURL(fichier);
+        });
+      }
+      if (!/^image\//.test(fichier.type)) return Promise.reject(new Error('Le certificat doit être un PDF ou une photo'));
+      // Photo : convertie en JPEG de 2000 px au plus (accepte aussi les photos d'iPhone).
+      return new Promise(function (ok, ko) {
+        var url = URL.createObjectURL(fichier);
+        var img = new Image();
+        img.onerror = function () { URL.revokeObjectURL(url); ko(new Error('Ce format d\'image n\'est pas pris en charge : envoyez un PDF ou une photo JPEG')); };
+        img.onload = function () {
+          var r = Math.min(1, 2000 / Math.max(img.width, img.height));
+          var c = document.createElement('canvas');
+          c.width = Math.round(img.width * r); c.height = Math.round(img.height * r);
+          var ctx = c.getContext('2d');
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(url);
+          ok(c.toDataURL('image/jpeg', 0.85));
+        };
+        img.src = url;
+      });
+    }
+
+    function brancherFormMaladie() {
+      var form = document.getElementById('mal-form');
+      if (!form) return;
+      form.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var erreur = document.getElementById('mal-erreur');
+        var gardes = Array.prototype.map.call(form.querySelectorAll('input[name="mal-garde"]:checked'), function (c) { return c.value; });
+        if (!gardes.length) { erreur.innerHTML = messageVue('Choisissez au moins une garde', 'erreur'); return; }
+        var bouton = document.getElementById('mal-envoyer');
+        bouton.disabled = true;
+        erreur.innerHTML = messageVue('Envoi en cours…', 'info');
+        var message = document.getElementById('mal-message').value;
+        lireCertificat(document.getElementById('mal-fichier').files[0]).then(function (certificat) {
+          return appeler('api_declarerMaladie', { gardes: gardes, certificat: certificat, message: message });
+        }).then(function (r) {
+          e.maladies = r.maladies;
+          formMaladieOuvert = false;
+          if (!toujoursSur(zone, route)) return;
+          dessiner('Votre déclaration et votre certificat sont envoyés au responsable.', 'info');
+        }).catch(function (err) {
+          if (err.sessionExpiree || !toujoursSur(zone, route)) return;
+          bouton.disabled = false;
+          erreur.innerHTML = messageVue(err.message, 'erreur');
+        });
+      });
     }
 
     function agir(fonction, args, succes) {
@@ -1561,6 +1673,11 @@
         if (champ) champ.focus();
       } else if (action === 'fermer') {
         ouvert = null; dessiner();
+      } else if (action === 'ouvrir-maladie' || action === 'fermer-maladie') {
+        formMaladieOuvert = action === 'ouvrir-maladie';
+        dessiner();
+        var cible = formMaladieOuvert ? document.querySelector('#mal-form input, #mal-form .champ') : null;
+        if (cible) cible.focus();
       } else if (action === 'envoyer-cession') {
         var dest = valeur('ech-dest-' + id);
         if (!dest) { dessiner('Choisissez un confrère.', 'erreur'); return; }
@@ -1596,11 +1713,285 @@
     appeler('api_echanges').then(function (r) {
       etat.echanges = r;
       e = r;
-      if (!toujoursSur(zone, route) || ouvert) return;
+      if (!toujoursSur(zone, route) || ouvert || formMaladieOuvert) return;
       dessiner();
     }).catch(function (err) {
       if (err.sessionExpiree || !toujoursSur(zone, route)) return;
       if (!e) zone.innerHTML = messageVue(err.message, 'erreur');
+    });
+  }
+
+  // ---- Responsable : gestion des gardes (libérer, réattribuer, marché) ----
+  function vueAdminGestion(zoneVue) {
+    var route = 'admin-gestion';
+    zoneVue.innerHTML = '<div class="carte adm-attente"><p>Chargement…</p></div>';
+    var zone = null;
+    var st = null;
+    var lib = { medecin: '', mode: 'liste' };
+
+    function options(liste, choisi, vide) {
+      return '<option value="">' + vide + '</option>' + liste.map(function (x) {
+        return '<option value="' + echapper(x.id) + '"' + (String(x.id) === String(choisi) ? ' selected' : '') + '>' + echapper(x.nom) + '</option>';
+      }).join('');
+    }
+
+    function etatGarde(g) {
+      if (g.demande && (g.demande.type === 'liberee' || g.demande.type === 'marche')) return ' <span class="ech-badge ech-badge-marche">Sur le marché</span>';
+      if (g.demande) return ' <span class="ech-badge ech-badge-attente">Proposition en cours</span>';
+      if (!g.modifiable) return ' <span class="ech-doux">(trop tard pour la libérer)</span>';
+      return '';
+    }
+
+    function blocLiberation() {
+      var sesGardes = st.gardes.filter(function (g) { return g.actuel === lib.medecin; });
+      var detail = '';
+      if (lib.medecin) {
+        detail =
+          '<div class="gest-modes" role="radiogroup" aria-label="Gardes à libérer">' +
+            ['liste', 'depuis', 'entre'].map(function (m) {
+              var libelle = { liste: 'Choisir les gardes', depuis: 'Toutes à partir d\'une date', entre: 'Toutes entre deux dates' }[m];
+              return '<label class="mal-case"><input type="radio" name="gest-mode" value="' + m + '"' + (lib.mode === m ? ' checked' : '') + '> ' + libelle + '</label>';
+            }).join('') +
+          '</div>' +
+          (lib.mode === 'liste' ?
+            (sesGardes.length ? '<fieldset class="mal-gardes"><legend class="sr-only">Gardes à venir</legend>' + sesGardes.map(function (g) {
+              var possible = g.modifiable && !(g.demande && (g.demande.type === 'liberee' || g.demande.type === 'marche'));
+              return '<label class="mal-case"><input type="checkbox" name="gest-garde" value="' + echapper(g.id) + '"' + (possible ? '' : ' disabled') + '> ' +
+                echapper(dateEnLettres(g.date)) + etatGarde(g) + '</label>';
+            }).join('') + '</fieldset>' : '<p class="ech-vide">Aucune garde à venir pour ce médecin.</p>') :
+            '<div class="gest-dates"><div><label class="etiquette" for="gest-du">' + (lib.mode === 'depuis' ? 'À partir du' : 'Du') + '</label>' +
+              '<input class="champ" id="gest-du" type="date" min="' + echapper(st.aujourdhui) + '" value="' + echapper(st.aujourdhui) + '"></div>' +
+              (lib.mode === 'entre' ? '<div><label class="etiquette" for="gest-au">Au</label><input class="champ" id="gest-au" type="date" min="' + echapper(st.aujourdhui) + '"></div>' : '') +
+            '</div>') +
+          '<p class="ech-doux">Les gardes libérées sont proposées à tous les médecins (un seul mail pour toutes). ' +
+            'Elles restent au nom du médecin jusqu\'à leur reprise. Les propositions en cours sur ces gardes sont annulées.</p>' +
+          '<div class="ech-boutons"><button class="bouton" type="button" data-action="liberer">Libérer</button></div>';
+      }
+      return '<section class="carte ech-carte" aria-labelledby="gest-t1">' +
+        '<h3 id="gest-t1"><span aria-hidden="true">🏥</span> Libérer des gardes (maladie, empêchement)</h3>' +
+        '<label class="etiquette" for="gest-medecin">Médecin</label>' +
+        '<select class="champ ech-select" id="gest-medecin" data-action="choisir-medecin">' + options(st.medecins, lib.medecin, '— Choisir un médecin —') + '</select>' +
+        detail + '</section>';
+    }
+
+    function blocReattribution() {
+      return '<section class="carte ech-carte" aria-labelledby="gest-t2">' +
+        '<h3 id="gest-t2"><span aria-hidden="true">✏️</span> Réattribuer une garde</h3>' +
+        '<div class="gest-dates">' +
+          '<div><label class="etiquette" for="gest-garde">Garde</label><select class="champ" id="gest-garde">' +
+            '<option value="">— Choisir une garde —</option>' + st.gardes.map(function (g) {
+              return '<option value="' + echapper(g.id) + '">' + echapper(dateEnLettres(g.date) + ' – ' + (g.nom || 'sans titulaire')) + '</option>';
+            }).join('') + '</select></div>' +
+          '<div><label class="etiquette" for="gest-nouveau">Nouveau médecin de garde</label>' +
+            '<select class="champ" id="gest-nouveau">' + options(st.medecins, '', '— Choisir un médecin —') + '</select></div>' +
+        '</div>' +
+        '<p class="ech-doux">Le changement est immédiat. Les deux médecins sont prévenus par mail ; une proposition en cours sur cette garde est annulée.</p>' +
+        '<div class="ech-boutons"><button class="bouton" type="button" data-action="reattribuer">Réattribuer</button></div>' +
+      '</section>';
+    }
+
+    function blocMarche() {
+      return '<section class="carte ech-carte" aria-labelledby="gest-t3">' +
+        '<h3 id="gest-t3"><span aria-hidden="true">🛒</span> Gardes sur le marché</h3>' +
+        (st.marche.length ? '<ul class="ech-liste">' + st.marche.map(function (m) {
+          return '<li class="ech-ligne"><p class="ech-texte"><strong>' + echapper(dateEnLettres(m.garde.date)) + '</strong> ' +
+            (m.urgente ? '<span class="ech-badge gest-urgent">Urgente</span>' : '') + '<br><span class="ech-doux">' +
+            (m.type === 'liberee' ? 'Libérée par le responsable pour ' : 'Mise sur le marché par ') + echapper(m.medecin) + '</span></p>' +
+            '<div class="ech-boutons"><button class="bouton bouton-secondaire bouton-petit" type="button" data-action="retirer" data-id="' + echapper(m.id) +
+              '" data-date="' + echapper(m.garde.date) + '">Retirer du marché</button></div></li>';
+        }).join('') + '</ul>' : '<p class="ech-vide">Aucune garde sur le marché.</p>') +
+      '</section>';
+    }
+
+    function dessiner(message, type) {
+      zoneVue.innerHTML = '<div class="ech-racine"><div id="gest-message">' + (message ? messageVue(message, type) : '') + '</div>' +
+        '<div class="ech-pile">' + blocLiberation() + blocReattribution() + blocMarche() + '</div></div>';
+      zone = zoneVue.firstChild;
+      brancher();
+    }
+
+    function agir(fonction, args, succes) {
+      zone.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+      appeler.apply(null, [fonction].concat(args)).then(function (r) {
+        rafraichirDonneesGenerales();
+        etat.echanges = null;
+        if (r && r.etat) { st = r.etat; succes = succes(r.resultat); } else { st = r; }
+        if (!toujoursSur(zoneVue, route)) return;
+        dessiner(succes, 'info');
+      }).catch(function (err) {
+        if (err.sessionExpiree || !toujoursSur(zoneVue, route)) return;
+        dessiner(err.message, 'erreur');
+      });
+    }
+
+    function brancher() {
+      zone.addEventListener('change', function (ev) {
+        var t = ev.target;
+        if (t.id === 'gest-medecin') { lib.medecin = t.value; dessiner(); }
+        else if (t.name === 'gest-mode') { lib.mode = t.value; dessiner(); }
+      });
+      zone.addEventListener('click', function (ev) {
+        var b = ev.target.closest('button[data-action]');
+        if (!b || b.disabled) return;
+        var action = b.getAttribute('data-action');
+        var nomMed = (st.medecins.filter(function (m) { return m.id === lib.medecin; })[0] || {}).nom || '';
+        if (action === 'liberer') {
+          var choix;
+          if (lib.mode === 'liste') {
+            var ids = Array.prototype.map.call(zone.querySelectorAll('input[name="gest-garde"]:checked'), function (c) { return c.value; });
+            if (!ids.length) { dessiner('Cochez au moins une garde.', 'erreur'); return; }
+            choix = { ids: ids };
+          } else {
+            var du = (document.getElementById('gest-du') || {}).value, au = (document.getElementById('gest-au') || {}).value;
+            if (!du || (lib.mode === 'entre' && !au)) { dessiner('Indiquez les dates.', 'erreur'); return; }
+            if (au && au < du) { dessiner('La date de fin est avant la date de début.', 'erreur'); return; }
+            choix = lib.mode === 'entre' ? { du: du, au: au } : { du: du };
+          }
+          if (!confirm('Libérer ces gardes de ' + nomMed + ' ?\nUn appel part à tous les médecins.')) return;
+          agir('api_admin_liberer', [lib.medecin, choix], function (r) {
+            var t = r.nbLiberees + ' garde' + (r.nbLiberees > 1 ? 's' : '') + ' libérée' + (r.nbLiberees > 1 ? 's' : '') + '.';
+            if (r.dejaSurMarche) t += ' ' + r.dejaSurMarche + ' déjà sur le marché.';
+            if (r.tropTard) t += ' ' + r.tropTard + ' trop proche' + (r.tropTard > 1 ? 's' : '') + ' : à réattribuer à la main.';
+            return t;
+          });
+        } else if (action === 'reattribuer') {
+          var gId = document.getElementById('gest-garde').value, mId = document.getElementById('gest-nouveau').value;
+          if (!gId || !mId) { dessiner('Choisissez la garde et le médecin.', 'erreur'); return; }
+          var g = st.gardes.filter(function (x) { return x.id === gId; })[0];
+          var m = st.medecins.filter(function (x) { return x.id === mId; })[0];
+          if (!confirm('Attribuer la garde du ' + dateEnLettres(g.date) + ' à ' + m.nom + ' ?')) return;
+          agir('api_admin_reattribuer', [gId, mId], 'Garde du ' + dateEnLettres(g.date) + ' attribuée à ' + m.nom + '.');
+        } else if (action === 'retirer') {
+          if (!confirm('Retirer la garde du ' + dateEnLettres(b.getAttribute('data-date')) + ' du marché ?\nElle reste au médecin à qui elle est attribuée.')) return;
+          agir('api_admin_retirerDuMarche', [b.getAttribute('data-id')], 'Garde retirée du marché.');
+        }
+      });
+    }
+
+    appeler('api_admin_gestion').then(function (r) {
+      st = r;
+      if (toujoursSur(zoneVue, route)) dessiner();
+    }).catch(function (err) {
+      if (err.sessionExpiree || !toujoursSur(zoneVue, route)) return;
+      zoneVue.innerHTML = messageVue(err.message, 'erreur');
+    });
+  }
+
+  // ---- Responsable : déclarations de maladie ----
+  function vueAdminMaladies(zoneVue) {
+    var route = 'admin-maladies';
+    var liste = null;
+
+    function carte(m) {
+      var aLiberer = m.gardes.some(function (g) { return g.toujoursASonNom && !g.surMarche && g.aVenir; });
+      return '<li class="carte ech-carte mal-carte' + (m.statut === 'traitee' ? ' mal-traitee' : '') + '">' +
+        '<h3>' + echapper(m.medecin) + ' <span class="ech-badge ' + (m.statut === 'traitee' ? '' : 'ech-badge-attente') + '">' +
+          (m.statut === 'traitee' ? 'Traitée' : 'À traiter') + '</span></h3>' +
+        '<p class="ech-doux">Envoyée le ' + echapper(echeanceCourte(m.envoyeeLe)) + '</p>' +
+        (m.message ? '<p class="mal-message">« ' + echapper(m.message) + ' »</p>' : '') +
+        '<ul class="mal-liste-gardes">' + m.gardes.map(function (g) {
+          var et = !g.toujoursASonNom ? 'reprise par ' + echapper(g.repreneur || 'un autre médecin') :
+            g.surMarche ? 'sur le marché' : !g.aVenir ? 'passée' : 'toujours à son nom';
+          return '<li><strong>' + echapper(dateEnLettres(g.date)) + '</strong> – ' + et + '</li>';
+        }).join('') + '</ul>' +
+        '<div class="ech-boutons">' +
+          '<button class="bouton bouton-secondaire bouton-petit" type="button" data-action="certificat" data-id="' + echapper(m.id) + '">Voir le certificat</button>' +
+          (aLiberer ? '<button class="bouton bouton-petit" type="button" data-action="liberer" data-id="' + echapper(m.id) + '">Libérer ces gardes</button>' : '') +
+          (m.statut !== 'traitee' ? '<button class="bouton bouton-secondaire bouton-petit" type="button" data-action="classer" data-id="' + echapper(m.id) + '">Marquer comme traitée</button>' : '') +
+        '</div></li>';
+    }
+
+    function dessiner(message, type) {
+      var aTraiter = liste.filter(function (m) { return m.statut !== 'traitee'; }).length;
+      zoneVue.innerHTML = '<div class="ech-racine"><div id="mal-msg">' + (message ? messageVue(message, type) : '') + '</div>' +
+        '<p class="ech-compteur">' + (aTraiter ? aTraiter + ' déclaration' + (aTraiter > 1 ? 's' : '') + ' à traiter.' : 'Aucune déclaration à traiter.') + '</p>' +
+        (liste.length ? '<ul class="ech-pile mal-pile">' + liste.map(carte).join('') + '</ul>' : '') + '</div>';
+      var zone = zoneVue.firstChild;
+      zone.addEventListener('click', function (ev) {
+        var b = ev.target.closest('button[data-action]');
+        if (!b || b.disabled) return;
+        var id = b.getAttribute('data-id'), action = b.getAttribute('data-action');
+        if (action === 'certificat') {
+          // Fenêtre ouverte tout de suite (sinon le navigateur la bloque), remplie à l'arrivée du fichier.
+          var fenetre = window.open('', '_blank');
+          b.disabled = true;
+          appeler('api_admin_certificat', id).then(function (c) {
+            b.disabled = false;
+            var octets = atob(c.base64), tab = new Uint8Array(octets.length);
+            for (var i = 0; i < octets.length; i++) tab[i] = octets.charCodeAt(i);
+            var url = URL.createObjectURL(new Blob([tab], { type: c.type }));
+            if (fenetre) fenetre.location.href = url;
+            else { var a = document.createElement('a'); a.href = url; a.download = c.nom; a.click(); }
+          }).catch(function (err) {
+            b.disabled = false;
+            if (fenetre) fenetre.close();
+            if (!err.sessionExpiree && toujoursSur(zoneVue, route)) dessiner(err.message, 'erreur');
+          });
+          return;
+        }
+        if (action === 'liberer' && !confirm('Libérer les gardes de cette déclaration encore au nom du médecin ?\nUn appel part à tous les médecins.')) return;
+        zone.querySelectorAll('button').forEach(function (x) { x.disabled = true; });
+        appeler(action === 'liberer' ? 'api_admin_libererMaladie' : 'api_admin_classerMaladie', id).then(function (r) {
+          liste = r.maladies;
+          rafraichirDonneesGenerales();
+          etat.echanges = null;
+          if (!toujoursSur(zoneVue, route)) return;
+          dessiner(action === 'liberer' ? r.resultat.nbLiberees + ' garde' + (r.resultat.nbLiberees > 1 ? 's' : '') + ' libérée' +
+            (r.resultat.nbLiberees > 1 ? 's' : '') + '. Déclaration traitée.' + (r.resultat.tropTard ? ' ' + r.resultat.tropTard + ' trop proche(s) : à réattribuer à la main.' : '') :
+            'Déclaration marquée comme traitée.', 'info');
+        }).catch(function (err) {
+          if (err.sessionExpiree || !toujoursSur(zoneVue, route)) return;
+          dessiner(err.message, 'erreur');
+        });
+      });
+    }
+
+    chargerAdmin(zoneVue, route, 'api_admin_maladies', function (r) { liste = r || []; dessiner(); });
+  }
+
+  // ---- Responsable : historique ----
+  var LIBELLES_HISTORIQUE = {
+    'import': 'Import du planning', 'cession': 'Cession', 'echange': 'Échange', 'reprise_marche': 'Reprise sur le marché',
+    'proposition_directe': 'Proposition de cession', 'proposition_marche': 'Mise sur le marché', 'proposition_echange': 'Proposition d\'échange',
+    'annulation_directe': 'Proposition annulée', 'annulation_marche': 'Retrait du marché', 'annulation_echange': 'Échange annulé',
+    'annulation_liberee': 'Libération annulée', 'redirection_directe': 'Proposition redirigée', 'refus_directe': 'Proposition refusée',
+    'refus_echange': 'Échange refusé', 'expiration_directe': 'Proposition expirée', 'expiration_marche': 'Marché expiré',
+    'expiration_echange': 'Échange expiré', 'expiration_liberee': 'Libération expirée', 'liberation': 'Libérée par le responsable',
+    'retrait_marche': 'Retirée du marché', 'reattribution': 'Réattribution', 'declaration_maladie': 'Déclaration de maladie'
+  };
+
+  function vueAdminHistorique(zoneVue) {
+    var route = 'admin-historique';
+    chargerAdmin(zoneVue, route, 'api_admin_historique', function (lignes) {
+      lignes = lignes || [];
+      zoneVue.innerHTML =
+        '<div class="rep-barre carte"><label class="etiquette" for="hist-recherche">Filtrer (médecin, action, date)</label>' +
+          '<input class="champ" id="hist-recherche" type="search" autocomplete="off" placeholder="Ex. : Dupont, échange, janvier">' +
+          '<p class="rep-compte" id="hist-compte" aria-live="polite"></p></div>' +
+        '<div class="carte adm-carte-tableau"><div class="adm-defile"><table class="adm-tableau">' +
+          '<caption class="sr-only">Historique des cessions, échanges et modifications</caption>' +
+          '<thead><tr><th scope="col">Quand</th><th scope="col">Action</th><th scope="col">Garde</th><th scope="col">De</th>' +
+            '<th scope="col">Vers</th><th scope="col">Par</th></tr></thead><tbody>' +
+          (lignes.length ? lignes.map(function (h) {
+            var libelle = LIBELLES_HISTORIQUE[h.action] || h.action;
+            var garde = h.date ? dateEnLettres(h.date) : '';
+            var texte = [echeanceCourte(h.horodatage), libelle, garde, h.de, h.vers, h.acteur, h.detail].join(' ');
+            return '<tr data-recherche="' + echapper(sansAccents(texte)) + '"><td class="hist-quand">' + echapper(echeanceCourte(h.horodatage)) + '</td>' +
+              '<td>' + echapper(libelle) + (h.detail ? '<br><span class="ech-doux">' + echapper(h.detail) + '</span>' : '') + '</td>' +
+              '<td>' + echapper(garde) + '</td><td>' + echapper(h.de) + '</td><td>' + echapper(h.vers) + '</td><td>' + echapper(h.acteur) + '</td></tr>';
+          }).join('') : '<tr><td colspan="6">Aucune entrée.</td></tr>') +
+        '</tbody></table></div></div>';
+      var champ = document.getElementById('hist-recherche');
+      function filtrer() {
+        var q = sansAccents(champ.value.trim()), n = 0;
+        zoneVue.querySelectorAll('tbody tr[data-recherche]').forEach(function (tr) {
+          var ok = !q || q.split(/\s+/).every(function (mot) { return tr.getAttribute('data-recherche').indexOf(mot) >= 0; });
+          tr.hidden = !ok; if (ok) n++;
+        });
+        document.getElementById('hist-compte').textContent = n + ' entrée' + (n > 1 ? 's' : '');
+      }
+      champ.addEventListener('input', filtrer);
+      filtrer();
     });
   }
 
@@ -1614,7 +2005,10 @@
     'procedure': vueProcedure,
     'admin-medecins': vueAdminMedecins,
     'admin-import': vueAdminImport,
-    'admin-compteurs': vueAdminCompteurs
+    'admin-compteurs': vueAdminCompteurs,
+    'admin-gestion': vueAdminGestion,
+    'admin-maladies': vueAdminMaladies,
+    'admin-historique': vueAdminHistorique
   };
 </script>
 
