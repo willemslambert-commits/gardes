@@ -1016,6 +1016,7 @@
   function vueAdminImport(zone, donnees) {
     var route = 'admin-import';
     var texteVerifie = null; // texte validé sans erreur par « Vérifier »
+    var miseAJour = false;   // vrai quand un planning est déjà en place : on applique les différences
     var annee = donnees && donnees.parametres ? donnees.parametres.annee : '';
     zone.innerHTML =
       '<div class="adm-pile">' +
@@ -1047,6 +1048,8 @@
 
     function invalider() {
       texteVerifie = null;
+      miseAJour = false;
+      importer.innerHTML = '<span aria-hidden="true">📥</span>Importer';
       importer.disabled = true;
       resultat.innerHTML = '';
     }
@@ -1095,6 +1098,42 @@
           resultat.innerHTML = messageVue('Aucune garde trouvée dans ce contenu.', 'erreur');
           return;
         }
+        if (r.miseAJour) {
+          var m = r.miseAJour;
+          if (m.retraits.length) {
+            resultat.innerHTML = messageVue('Le nouveau planning ne contient plus ' + m.retraits.length + ' soir(s) déjà en place (' +
+              m.retraits.slice(0, 3).map(dateEnLettres).join(', ') + (m.retraits.length > 3 ? '…' : '') +
+              '). La suppression de gardes n\'est pas prévue : vérifiez le fichier.', 'erreur');
+            return;
+          }
+          if (!m.changements.length && !m.ajouts.length) {
+            resultat.innerHTML = messageVue('Ce planning est identique à celui en place : rien à mettre à jour.', 'info');
+            return;
+          }
+          texteVerifie = contenu;
+          miseAJour = true;
+          importer.innerHTML = '<span aria-hidden="true">🔄</span>Mettre à jour le planning';
+          importer.disabled = false;
+          var cedees = m.changements.filter(function (c) { return c.cedee; }).length;
+          resultat.innerHTML =
+            '<div class="carte adm-apercu">' +
+              '<h3><span aria-hidden="true">🔄</span> Mise à jour : ' + m.changements.length + ' garde' + (m.changements.length > 1 ? 's changent' : ' change') +
+                ' de médecin' + (m.ajouts.length ? ', ' + m.ajouts.length + ' soir(s) ajouté(s)' : '') + '</h3>' +
+              '<p class="adm-intro">Seules ces gardes sont modifiées ; le reste du planning, les cessions et l\'historique sont conservés.' +
+                (cedees ? ' ' + cedees + ' garde(s) déjà cédée(s) restent au repreneur : seul leur médecin de base change.' : '') + '</p>' +
+              '<div class="adm-defile"><table class="adm-tableau"><caption class="sr-only">Gardes qui changent</caption>' +
+                '<thead><tr><th scope="col">Soir</th><th scope="col">Avant</th><th scope="col">Après</th></tr></thead><tbody>' +
+                m.changements.map(function (c) {
+                  return '<tr><td>' + echapper(dateEnLettres(c.date)) + '</td><td>' + echapper(c.de) + '</td><td><strong>' + echapper(c.vers) + '</strong>' +
+                    (c.cedee ? '<br><span class="ech-doux">cédée : reste à ' + echapper(c.actuel) + '</span>' : '') + '</td></tr>';
+                }).join('') +
+                m.ajouts.map(function (a) {
+                  return '<tr><td>' + echapper(dateEnLettres(a.date)) + '</td><td><em>nouveau soir</em></td><td><strong>' + echapper(a.vers) + '</strong></td></tr>';
+                }).join('') +
+              '</tbody></table></div>' +
+            '</div>';
+          return;
+        }
         texteVerifie = contenu;
         importer.disabled = false;
         resultat.innerHTML =
@@ -1119,14 +1158,21 @@
       var contenu = texteVerifie;
       importer.disabled = true;
       verifier.disabled = true;
-      appeler('api_admin_importer', contenu).then(function (r) {
+      var estMaj = miseAJour;
+      if (estMaj && !confirm('Mettre à jour le planning en place ? Aucun mail n\'est envoyé aux médecins.')) {
+        importer.disabled = false; verifier.disabled = false; return;
+      }
+      appeler(estMaj ? 'api_admin_mettreAJourPlanning' : 'api_admin_importer', contenu).then(function (r) {
         rafraichirDonneesGenerales();
+        etat.echanges = null;
         if (!toujoursSur(zone, route)) return;
         verifier.disabled = false;
         texte.value = '';
         fichier.value = '';
-        texteVerifie = null;
-        resultat.innerHTML = messageVue('Planning importé : ' + r.nbGardes + ' gardes créées.', 'info');
+        invalider();
+        resultat.innerHTML = messageVue(estMaj ?
+          'Planning mis à jour : ' + r.nbChangements + ' garde(s) modifiée(s)' + (r.nbAjouts ? ', ' + r.nbAjouts + ' soir(s) ajouté(s)' : '') + '.' :
+          'Planning importé : ' + r.nbGardes + ' gardes créées.', 'info');
       }).catch(function (e) {
         if (e.sessionExpiree || !toujoursSur(zone, route)) return;
         verifier.disabled = false;
@@ -1957,7 +2003,7 @@
     'annulation_liberee': 'Libération annulée', 'redirection_directe': 'Proposition redirigée', 'refus_directe': 'Proposition refusée',
     'refus_echange': 'Échange refusé', 'expiration_directe': 'Proposition expirée', 'expiration_marche': 'Marché expiré',
     'expiration_echange': 'Échange expiré', 'expiration_liberee': 'Libération expirée', 'liberation': 'Libérée par le responsable',
-    'retrait_marche': 'Retirée du marché', 'reattribution': 'Réattribution', 'declaration_maladie': 'Déclaration de maladie'
+    'retrait_marche': 'Retirée du marché', 'mise_a_jour_planning': 'Mise à jour du planning', 'reattribution': 'Réattribution', 'declaration_maladie': 'Déclaration de maladie'
   };
 
   function vueAdminHistorique(zoneVue) {
